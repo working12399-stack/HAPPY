@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NovaPlay Mines — Standalone</title>
+  <title>NovaPlay Mines — Live Arena</title>
   <style>
     :root {
       --bg: #0b1020;
@@ -67,7 +67,7 @@
     .log {
       background: #070b17; border: 1px solid var(--border); border-radius: 10px; padding: 12px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
-      max-height: 180px; overflow: auto; white-space: pre-wrap;
+      max-height: 200px; overflow: auto; white-space: pre-wrap;
     }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
@@ -78,12 +78,12 @@
     <header>
       <div>
         <h1>NovaPlay Mines</h1>
-        <div class="muted">Standalone game — no gateway connected (local/manual funds tracking)</div>
+        <div class="muted">Connected to <code>backend-0e2z.onrender.com</code></div>
       </div>
       <div class="wallet">
         <div class="pill">Balance: ₹<strong id="balance">0.00</strong></div>
-        <div class="pill">Pending Payout: ₹<strong id="held">0.00</strong></div>
-        <button class="secondary" id="resetBtn" type="button">Reset Demo</button>
+        <div class="pill">Held: ₹<strong id="held">0.00</strong></div>
+        <button class="secondary" id="syncBtn" type="button">Sync Wallet</button>
       </div>
     </header>
 
@@ -114,44 +114,42 @@
 
       <div class="grid">
         <div class="card">
-          <h3>Deposit (Manual / Offline)</h3>
+          <h3>Pay-In (Deposit)</h3>
           <label>
             Amount (INR)
-            <input id="depositAmount" type="number" min="1" step="1" value="500" />
+            <input id="payinAmount" type="number" min="10" step="1" value="100" />
           </label>
-          <label>
-            Reference / UTR Note
-            <input id="depositRef" type="text" placeholder="e.g. Manual UPI / Cash" />
-          </label>
-          <button class="green" id="depositBtn" type="button">Credit Balance</button>
+          <button class="green" id="payinBtn" type="button">Create Pay-In Order</button>
+          <div class="muted">Calls <code>POST /api/payin/create</code> and opens checkout if returned.</div>
         </div>
 
         <div class="card">
-          <h3>Withdraw Request (Manual)</h3>
+          <h3>Payout (Withdraw)</h3>
           <label>
             Amount (INR)
-            <input id="withdrawAmount" type="number" min="1" step="1" value="200" />
+            <input id="payoutAmount" type="number" min="10" step="1" value="50" />
           </label>
           <label>
             Account Holder Name
-            <input id="acctName" type="text" placeholder="Full name" />
+            <input id="payoutName" type="text" placeholder="e.g. Rahul Kumar" value="Player" />
           </label>
           <label>
             Bank Account Number
-            <input id="acctNumber" type="text" inputmode="numeric" placeholder="9–18 digits" />
+            <input id="payoutAccountNumber" type="text" inputmode="numeric" placeholder="9–18 digits" />
           </label>
           <label>
             IFSC Code
-            <input id="acctIfsc" type="text" maxlength="11" placeholder="e.g. SBIN0001234" />
+            <input id="payoutIfsc" type="text" maxlength="11" placeholder="e.g. SBIN0001234" />
           </label>
-          <button id="withdrawBtn" type="button">Submit Withdrawal</button>
+          <button id="payoutBtn" type="button">Request Payout</button>
+          <div class="muted">Calls <code>POST /api/payout/create</code>; funds move to Held until settled.</div>
         </div>
       </div>
     </section>
 
     <section class="card">
       <h3>Activity &amp; Ledger</h3>
-      <div class="log" id="logBox">Ready.</div>
+      <div class="log" id="consoleLog">Ready. Backend target: https://backend-0e2z.onrender.com</div>
       <table>
         <thead>
           <tr><th>Time</th><th>Type</th><th>Details</th><th>Status</th></tr>
@@ -162,45 +160,38 @@
   </div>
 
   <script>
-    const STORAGE_KEY = "novaplay_mines_state_v1";
-    const defaultState = () => ({
-      balance: 1000,
-      held: 0,
-      ledger: [],
-    });
+    const BACKEND_URL = "https://backend-0e2z.onrender.com";
 
-    let state = loadState();
-    let round = null;
+    const state = {
+      balance: 0,
+      held: 0,
+      roundId: null,
+      bet: 0,
+      minesCount: 5,
+      multiplier: 1,
+      revealed: new Set(),
+      minePositions: new Set(),
+      over: true,
+      ledger: JSON.parse(localStorage.getItem("novaplay_mines_ledger") || "[]"),
+    };
 
     const $ = (id) => document.getElementById(id);
 
-    function loadState() {
-      try {
-        return { ...defaultState(), ...JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") };
-      } catch {
-        return defaultState();
-      }
-    }
-
-    function saveState() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    }
-
-    function log(msg) {
-      $("logBox").textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + $("logBox").textContent;
+    function logMsg(label, data) {
+      const line = `[${new Date().toLocaleTimeString()}] ${label}: ${JSON.stringify(data)}`;
+      $("consoleLog").textContent = line + "\n" + $("consoleLog").textContent;
     }
 
     function addLedger(type, details, status) {
       state.ledger.unshift({ time: new Date().toLocaleTimeString(), type, details, status });
       state.ledger = state.ledger.slice(0, 30);
-      saveState();
+      localStorage.setItem("novaplay_mines_ledger", JSON.stringify(state.ledger));
       renderLedger();
     }
 
     function renderWallet() {
       $("balance").textContent = Number(state.balance).toFixed(2);
       $("held").textContent = Number(state.held).toFixed(2);
-      saveState();
     }
 
     function renderLedger() {
@@ -209,13 +200,37 @@
         .join("");
     }
 
-    function calcMultiplier(mines, safePicks) {
-      if (safePicks === 0) return 1;
-      let mult = 0.97;
-      for (let i = 0; i < safePicks; i++) {
-        mult *= (25 - i) / (25 - mines - i);
+    async function apiFetch(path, options = {}) {
+      const token = localStorage.getItem("novaplay_token");
+      const res = await fetch(`${BACKEND_URL}${path}`, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {}),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
       }
-      return Number(mult.toFixed(2));
+      return data;
+    }
+
+    function applyWallet(data) {
+      if (typeof data.balance === "number") state.balance = data.balance;
+      if (typeof data.held === "number") state.held = data.held;
+      renderWallet();
+    }
+
+    async function syncWallet() {
+      try {
+        const data = await apiFetch("/api/wallet");
+        applyWallet(data);
+        logMsg("Wallet synced", data);
+      } catch (err) {
+        logMsg("Wallet sync error", { error: err.message });
+      }
     }
 
     function renderBoard() {
@@ -227,21 +242,15 @@
         btn.className = "tile";
         btn.textContent = "?";
 
-        if (round) {
-          const revealed = round.revealed.has(i);
-          const isMine = round.mines.has(i);
-          if (revealed && !isMine) {
-            btn.classList.add("safe");
-            btn.textContent = "💎";
-            btn.disabled = true;
-          } else if (round.over && isMine) {
-            btn.classList.add("mine");
-            btn.textContent = "💣";
-            btn.disabled = true;
-          } else if (round.over) {
-            btn.disabled = true;
-          }
-        } else {
+        if (state.revealed.has(i)) {
+          btn.classList.add("safe");
+          btn.textContent = "💎";
+          btn.disabled = true;
+        } else if (state.over && state.minePositions.has(i)) {
+          btn.classList.add("mine");
+          btn.textContent = "💣";
+          btn.disabled = true;
+        } else if (state.over || !state.roundId) {
           btn.disabled = true;
         }
 
@@ -249,109 +258,151 @@
         board.appendChild(btn);
       }
 
-      if (round && !round.over) {
-        const mult = calcMultiplier(round.minesCount, round.revealed.size);
-        const payout = Number((round.bet * mult).toFixed(2));
-        $("cashoutBtn").disabled = round.revealed.size === 0;
-        $("cashoutBtn").textContent = `Cash Out (₹${payout.toFixed(2)})`;
-        $("roundStatus").textContent = `Multiplier: ${mult.toFixed(2)}x • Safe picks: ${round.revealed.size}`;
-      } else {
-        $("cashoutBtn").disabled = true;
-        $("cashoutBtn").textContent = "Cash Out (₹0.00)";
-        $("roundStatus").textContent = "Multiplier: 1.00x • Safe picks: 0";
-      }
+      const active = Boolean(state.roundId) && !state.over;
+      const payout = Number((state.bet * state.multiplier).toFixed(2));
+      $("cashoutBtn").disabled = !active || state.revealed.size === 0;
+      $("cashoutBtn").textContent = `Cash Out (₹${active ? payout.toFixed(2) : "0.00"})`;
+      $("roundStatus").textContent = `Multiplier: ${Number(state.multiplier).toFixed(2)}x • Safe picks: ${state.revealed.size}`;
     }
 
-    function startRound() {
+    async function startRound() {
       const bet = Number($("betInput").value);
-      const minesCount = Number($("minesSelect").value);
-      if (!Number.isFinite(bet) || bet <= 0 || bet > state.balance) {
-        return log("Invalid or insufficient balance for bet.");
-      }
-      state.balance = Number((state.balance - bet).toFixed(2));
-      renderWallet();
-
-      const mines = new Set();
-      while (mines.size < minesCount) {
-        mines.add(Math.floor(Math.random() * 25));
+      const mines = Number($("minesSelect").value);
+      if (!Number.isFinite(bet) || bet <= 0) {
+        return logMsg("Round rejected", { error: "Enter a valid bet" });
       }
 
-      round = { bet, minesCount, mines, revealed: new Set(), over: false };
-      addLedger("BET", `Mines ₹${bet} (${minesCount} mines)`, "ACTIVE");
-      log(`Round started: bet ₹${bet}, ${minesCount} mines.`);
-      renderBoard();
-    }
-
-    function pickTile(index) {
-      if (!round || round.over || round.revealed.has(index)) return;
-      if (round.mines.has(index)) {
-        round.over = true;
-        addLedger("MINES", `Hit mine on ₹${round.bet}`, "LOST");
-        log(`Boom! Hit a mine and lost ₹${round.bet}.`);
+      $("startBtn").disabled = true;
+      try {
+        const data = await apiFetch("/api/game/mines/start", {
+          method: "POST",
+          body: JSON.stringify({ bet, mines }),
+        });
+        state.roundId = data.round_id;
+        state.bet = bet;
+        state.minesCount = mines;
+        state.multiplier = Number(data.multiplier ?? 1);
+        state.revealed = new Set();
+        state.minePositions = new Set();
+        state.over = false;
+        applyWallet(data);
+        addLedger("MINES", `Bet ₹${bet} (${mines} mines)`, "ACTIVE");
+        logMsg("Mines started", data);
         renderBoard();
-        return;
+      } catch (err) {
+        logMsg("Mines start error", { error: err.message });
+      } finally {
+        $("startBtn").disabled = false;
       }
-      round.revealed.add(index);
-      renderBoard();
     }
 
-    function cashOut() {
-      if (!round || round.over || round.revealed.size === 0) return;
-      const mult = calcMultiplier(round.minesCount, round.revealed.size);
-      const payout = Number((round.bet * mult).toFixed(2));
-      state.balance = Number((state.balance + payout).toFixed(2));
-      round.over = true;
-      renderWallet();
-      addLedger("CASHOUT", `${mult.toFixed(2)}x → ₹${payout.toFixed(2)}`, "WON");
-      log(`Cashed out ₹${payout.toFixed(2)} at ${mult.toFixed(2)}x.`);
-      renderBoard();
+    async function pickTile(index) {
+      if (!state.roundId || state.over || state.revealed.has(index)) return;
+      try {
+        const data = await apiFetch("/api/game/mines/pick", {
+          method: "POST",
+          body: JSON.stringify({ round_id: state.roundId, index }),
+        });
+        applyWallet(data);
+        if (data.hit_mine) {
+          state.over = true;
+          state.minePositions = new Set(data.mine_positions || [index]);
+          addLedger("MINES", `Hit mine on ₹${state.bet}`, "LOST");
+          logMsg("Mines boom", data);
+        } else {
+          state.revealed.add(index);
+          state.multiplier = Number(data.multiplier ?? state.multiplier);
+          logMsg("Safe tile", data);
+        }
+        renderBoard();
+      } catch (err) {
+        logMsg("Tile pick error", { error: err.message });
+      }
     }
 
+    async function cashOut() {
+      if (!state.roundId || state.over || state.revealed.size === 0) return;
+      $("cashoutBtn").disabled = true;
+      try {
+        const data = await apiFetch("/api/game/mines/cashout", {
+          method: "POST",
+          body: JSON.stringify({ round_id: state.roundId }),
+        });
+        state.over = true;
+        state.minePositions = new Set(data.mine_positions || []);
+        applyWallet(data);
+        addLedger("CASHOUT", `${Number(data.multiplier ?? state.multiplier).toFixed(2)}x → ₹${Number(data.payout ?? 0).toFixed(2)}`, "WON");
+        logMsg("Mines cashout", data);
+        renderBoard();
+      } catch (err) {
+        logMsg("Cashout error", { error: err.message });
+      }
+    }
+
+    $("syncBtn").addEventListener("click", syncWallet);
     $("startBtn").addEventListener("click", startRound);
     $("cashoutBtn").addEventListener("click", cashOut);
 
-    $("depositBtn").addEventListener("click", () => {
-      const amt = Number($("depositAmount").value);
-      const ref = $("depositRef").value.trim() || "Manual deposit";
-      if (!Number.isFinite(amt) || amt <= 0) return log("Enter a valid deposit amount.");
-      state.balance = Number((state.balance + amt).toFixed(2));
-      renderWallet();
-      addLedger("DEPOSIT", `₹${amt.toFixed(2)} (${ref})`, "CREDITED");
-      log(`Credited ₹${amt.toFixed(2)} (${ref}).`);
-    });
-
-    $("withdrawBtn").addEventListener("click", () => {
-      const amt = Number($("withdrawAmount").value);
-      const name = $("acctName").value.trim();
-      const acct = $("acctNumber").value.replace(/\D/g, "");
-      const ifsc = $("acctIfsc").value.trim().toUpperCase();
-
-      if (!Number.isFinite(amt) || amt <= 0 || amt > state.balance) {
-        return log("Invalid or insufficient balance for withdrawal.");
+    $("payinBtn").addEventListener("click", async () => {
+      const amount = Number($("payinAmount").value);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return logMsg("Pay-in rejected", { error: "Enter a valid amount" });
       }
-      if (acct.length < 9 || acct.length > 18 || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
-        return log("Enter a valid bank account (9–18 digits) and 11-char IFSC.");
+      $("payinBtn").disabled = true;
+      try {
+        const data = await apiFetch("/api/payin/create", {
+          method: "POST",
+          body: JSON.stringify({ amount }),
+        });
+        logMsg("Pay-in created", data);
+        addLedger("PAYIN", `₹${amount} (${data.order_id || "order"})`, data.status || "PENDING");
+        if (data.checkout_url) {
+          window.open(data.checkout_url, "_blank", "noopener,noreferrer");
+        }
+      } catch (err) {
+        logMsg("Pay-in error", { error: err.message });
+        addLedger("PAYIN", `₹${amount}`, "FAILED");
+      } finally {
+        $("payinBtn").disabled = false;
+      }
+    });
+
+    $("payoutBtn").addEventListener("click", async () => {
+      const amount = Number($("payoutAmount").value);
+      const account_name = $("payoutName").value.trim() || "Player";
+      const account_number = $("payoutAccountNumber").value.replace(/\D/g, "");
+      const account_code = $("payoutIfsc").value.trim().toUpperCase();
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return logMsg("Payout rejected", { error: "Enter a valid amount" });
+      }
+      if (account_number.length < 9 || account_number.length > 18) {
+        return logMsg("Payout rejected", { error: "Enter a valid 9–18 digit account_number" });
+      }
+      if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(account_code)) {
+        return logMsg("Payout rejected", { error: "Enter a valid 11-char IFSC (e.g. SBIN0001234)" });
       }
 
-      state.balance = Number((state.balance - amt).toFixed(2));
-      state.held = Number((state.held + amt).toFixed(2));
-      renderWallet();
-      addLedger("WITHDRAW", `₹${amt.toFixed(2)} → ${name || "Account"} •••${acct.slice(-4)} (${ifsc})`, "PENDING_MANUAL");
-      log(`Withdrawal request queued: ₹${amt.toFixed(2)} to ${acct} (${ifsc}).`);
+      $("payoutBtn").disabled = true;
+      try {
+        const data = await apiFetch("/api/payout/create", {
+          method: "POST",
+          body: JSON.stringify({ amount, account_name, account_number, account_code }),
+        });
+        applyWallet(data);
+        logMsg("Payout created", data);
+        addLedger("PAYOUT", `₹${amount} → ${account_number} (${account_code})`, data.status || "PROCESSING");
+      } catch (err) {
+        logMsg("Payout error", { error: err.message });
+        addLedger("PAYOUT", `₹${amount} → ${account_number}`, "FAILED");
+      } finally {
+        $("payoutBtn").disabled = false;
+      }
     });
 
-    $("resetBtn").addEventListener("click", () => {
-      state = defaultState();
-      round = null;
-      renderWallet();
-      renderLedger();
-      renderBoard();
-      log("Demo state reset.");
-    });
-
-    renderWallet();
     renderLedger();
     renderBoard();
+    syncWallet();
   </script>
 </body>
 </html>
