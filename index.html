@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NovaPlay Mines — Standalone</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131b33;
+      --panel-2: #1a2444;
+      --text: #eef2ff;
+      --muted: #9aa7cc;
+      --accent: #4f7cff;
+      --green: #10b981;
+      --danger: #ef4444;
+      --border: rgba(255, 255, 255, 0.1);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .wrap { max-width: 1020px; margin: 0 auto; display: grid; gap: 16px; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+      background: var(--panel); padding: 16px 20px; border-radius: 14px; border: 1px solid var(--border);
+    }
+    .wallet { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .pill { background: var(--panel-2); padding: 8px 14px; border-radius: 10px; font-size: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+      display: grid; gap: 12px; align-content: start;
+    }
+    h1, h3 { margin: 0; }
+    .muted { color: var(--muted); font-size: 13px; }
+    label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+    input, select, button {
+      font: inherit; border-radius: 10px; border: 1px solid var(--border); padding: 10px 12px;
+    }
+    input, select { background: var(--panel-2); color: var(--text); }
+    button { background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; border: none; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.green { background: var(--green); color: #052e16; }
+    button.secondary { background: var(--panel-2); border: 1px solid var(--border); }
+    .board {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+    }
+    .tile {
+      aspect-ratio: 1 / 1;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 20px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .tile.safe { background: rgba(16, 185, 129, 0.22); border-color: var(--green); }
+    .tile.mine { background: rgba(239, 68, 68, 0.25); border-color: var(--danger); }
+    .log {
+      background: #070b17; border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+      max-height: 180px; overflow: auto; white-space: pre-wrap;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>NovaPlay Mines</h1>
+        <div class="muted">Standalone game — no gateway connected (local/manual funds tracking)</div>
+      </div>
+      <div class="wallet">
+        <div class="pill">Balance: ₹<strong id="balance">0.00</strong></div>
+        <div class="pill">Pending Payout: ₹<strong id="held">0.00</strong></div>
+        <button class="secondary" id="resetBtn" type="button">Reset Demo</button>
+      </div>
+    </header>
+
+    <section class="grid">
+      <div class="card">
+        <h3>Mines Board (5×5)</h3>
+        <div class="grid" style="grid-template-columns: 1fr 1fr; gap: 10px;">
+          <label>
+            Bet (INR)
+            <input id="betInput" type="number" min="1" step="1" value="50" />
+          </label>
+          <label>
+            Mines Count
+            <select id="minesSelect">
+              <option value="3">3 Mines</option>
+              <option value="5" selected>5 Mines</option>
+              <option value="8">8 Mines</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid" style="grid-template-columns: 1fr 1fr; gap: 10px;">
+          <button class="green" id="startBtn" type="button">Start Round</button>
+          <button id="cashoutBtn" type="button" disabled>Cash Out (₹0.00)</button>
+        </div>
+        <div class="muted" id="roundStatus">Multiplier: 1.00x • Safe picks: 0</div>
+        <div class="board" id="board"></div>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <h3>Deposit (Manual / Offline)</h3>
+          <label>
+            Amount (INR)
+            <input id="depositAmount" type="number" min="1" step="1" value="500" />
+          </label>
+          <label>
+            Reference / UTR Note
+            <input id="depositRef" type="text" placeholder="e.g. Manual UPI / Cash" />
+          </label>
+          <button class="green" id="depositBtn" type="button">Credit Balance</button>
+        </div>
+
+        <div class="card">
+          <h3>Withdraw Request (Manual)</h3>
+          <label>
+            Amount (INR)
+            <input id="withdrawAmount" type="number" min="1" step="1" value="200" />
+          </label>
+          <label>
+            Account Holder Name
+            <input id="acctName" type="text" placeholder="Full name" />
+          </label>
+          <label>
+            Bank Account Number
+            <input id="acctNumber" type="text" inputmode="numeric" placeholder="9–18 digits" />
+          </label>
+          <label>
+            IFSC Code
+            <input id="acctIfsc" type="text" maxlength="11" placeholder="e.g. SBIN0001234" />
+          </label>
+          <button id="withdrawBtn" type="button">Submit Withdrawal</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Activity &amp; Ledger</h3>
+      <div class="log" id="logBox">Ready.</div>
+      <table>
+        <thead>
+          <tr><th>Time</th><th>Type</th><th>Details</th><th>Status</th></tr>
+        </thead>
+        <tbody id="ledgerBody"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "novaplay_mines_state_v1";
+    const defaultState = () => ({
+      balance: 1000,
+      held: 0,
+      ledger: [],
+    });
+
+    let state = loadState();
+    let round = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function loadState() {
+      try {
+        return { ...defaultState(), ...JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") };
+      } catch {
+        return defaultState();
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function log(msg) {
+      $("logBox").textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + $("logBox").textContent;
+    }
+
+    function addLedger(type, details, status) {
+      state.ledger.unshift({ time: new Date().toLocaleTimeString(), type, details, status });
+      state.ledger = state.ledger.slice(0, 30);
+      saveState();
+      renderLedger();
+    }
+
+    function renderWallet() {
+      $("balance").textContent = Number(state.balance).toFixed(2);
+      $("held").textContent = Number(state.held).toFixed(2);
+      saveState();
+    }
+
+    function renderLedger() {
+      $("ledgerBody").innerHTML = state.ledger
+        .map((r) => `<tr><td>${r.time}</td><td>${r.type}</td><td>${r.details}</td><td>${r.status}</td></tr>`)
+        .join("");
+    }
+
+    function calcMultiplier(mines, safePicks) {
+      if (safePicks === 0) return 1;
+      let mult = 0.97;
+      for (let i = 0; i < safePicks; i++) {
+        mult *= (25 - i) / (25 - mines - i);
+      }
+      return Number(mult.toFixed(2));
+    }
+
+    function renderBoard() {
+      const board = $("board");
+      board.innerHTML = "";
+      for (let i = 0; i < 25; i++) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tile";
+        btn.textContent = "?";
+
+        if (round) {
+          const revealed = round.revealed.has(i);
+          const isMine = round.mines.has(i);
+          if (revealed && !isMine) {
+            btn.classList.add("safe");
+            btn.textContent = "💎";
+            btn.disabled = true;
+          } else if (round.over && isMine) {
+            btn.classList.add("mine");
+            btn.textContent = "💣";
+            btn.disabled = true;
+          } else if (round.over) {
+            btn.disabled = true;
+          }
+        } else {
+          btn.disabled = true;
+        }
+
+        btn.addEventListener("click", () => pickTile(i));
+        board.appendChild(btn);
+      }
+
+      if (round && !round.over) {
+        const mult = calcMultiplier(round.minesCount, round.revealed.size);
+        const payout = Number((round.bet * mult).toFixed(2));
+        $("cashoutBtn").disabled = round.revealed.size === 0;
+        $("cashoutBtn").textContent = `Cash Out (₹${payout.toFixed(2)})`;
+        $("roundStatus").textContent = `Multiplier: ${mult.toFixed(2)}x • Safe picks: ${round.revealed.size}`;
+      } else {
+        $("cashoutBtn").disabled = true;
+        $("cashoutBtn").textContent = "Cash Out (₹0.00)";
+        $("roundStatus").textContent = "Multiplier: 1.00x • Safe picks: 0";
+      }
+    }
+
+    function startRound() {
+      const bet = Number($("betInput").value);
+      const minesCount = Number($("minesSelect").value);
+      if (!Number.isFinite(bet) || bet <= 0 || bet > state.balance) {
+        return log("Invalid or insufficient balance for bet.");
+      }
+      state.balance = Number((state.balance - bet).toFixed(2));
+      renderWallet();
+
+      const mines = new Set();
+      while (mines.size < minesCount) {
+        mines.add(Math.floor(Math.random() * 25));
+      }
+
+      round = { bet, minesCount, mines, revealed: new Set(), over: false };
+      addLedger("BET", `Mines ₹${bet} (${minesCount} mines)`, "ACTIVE");
+      log(`Round started: bet ₹${bet}, ${minesCount} mines.`);
+      renderBoard();
+    }
+
+    function pickTile(index) {
+      if (!round || round.over || round.revealed.has(index)) return;
+      if (round.mines.has(index)) {
+        round.over = true;
+        addLedger("MINES", `Hit mine on ₹${round.bet}`, "LOST");
+        log(`Boom! Hit a mine and lost ₹${round.bet}.`);
+        renderBoard();
+        return;
+      }
+      round.revealed.add(index);
+      renderBoard();
+    }
+
+    function cashOut() {
+      if (!round || round.over || round.revealed.size === 0) return;
+      const mult = calcMultiplier(round.minesCount, round.revealed.size);
+      const payout = Number((round.bet * mult).toFixed(2));
+      state.balance = Number((state.balance + payout).toFixed(2));
+      round.over = true;
+      renderWallet();
+      addLedger("CASHOUT", `${mult.toFixed(2)}x → ₹${payout.toFixed(2)}`, "WON");
+      log(`Cashed out ₹${payout.toFixed(2)} at ${mult.toFixed(2)}x.`);
+      renderBoard();
+    }
+
+    $("startBtn").addEventListener("click", startRound);
+    $("cashoutBtn").addEventListener("click", cashOut);
+
+    $("depositBtn").addEventListener("click", () => {
+      const amt = Number($("depositAmount").value);
+      const ref = $("depositRef").value.trim() || "Manual deposit";
+      if (!Number.isFinite(amt) || amt <= 0) return log("Enter a valid deposit amount.");
+      state.balance = Number((state.balance + amt).toFixed(2));
+      renderWallet();
+      addLedger("DEPOSIT", `₹${amt.toFixed(2)} (${ref})`, "CREDITED");
+      log(`Credited ₹${amt.toFixed(2)} (${ref}).`);
+    });
+
+    $("withdrawBtn").addEventListener("click", () => {
+      const amt = Number($("withdrawAmount").value);
+      const name = $("acctName").value.trim();
+      const acct = $("acctNumber").value.replace(/\D/g, "");
+      const ifsc = $("acctIfsc").value.trim().toUpperCase();
+
+      if (!Number.isFinite(amt) || amt <= 0 || amt > state.balance) {
+        return log("Invalid or insufficient balance for withdrawal.");
+      }
+      if (acct.length < 9 || acct.length > 18 || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+        return log("Enter a valid bank account (9–18 digits) and 11-char IFSC.");
+      }
+
+      state.balance = Number((state.balance - amt).toFixed(2));
+      state.held = Number((state.held + amt).toFixed(2));
+      renderWallet();
+      addLedger("WITHDRAW", `₹${amt.toFixed(2)} → ${name || "Account"} •••${acct.slice(-4)} (${ifsc})`, "PENDING_MANUAL");
+      log(`Withdrawal request queued: ₹${amt.toFixed(2)} to ${acct} (${ifsc}).`);
+    });
+
+    $("resetBtn").addEventListener("click", () => {
+      state = defaultState();
+      round = null;
+      renderWallet();
+      renderLedger();
+      renderBoard();
+      log("Demo state reset.");
+    });
+
+    renderWallet();
+    renderLedger();
+    renderBoard();
+  </script>
+</body>
+</html>
